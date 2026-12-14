@@ -11,7 +11,7 @@
 | --- | --- | --- |
 | Frontend (Vue.js + nginx) | [url-shortener-frontend](https://github.com/url-shortener-team/url-shortener-frontend) | `0.4.0` |
 | Auth Service (FastAPI) | [url-shortener-auth](https://github.com/url-shortener-team/url-shortener-auth) | `0.4.0` |
-| Link Service (FastAPI) | [url-shortener-link](https://github.com/url-shortener-team/url-shortener-link) | `0.3.0` |
+| Link Service (FastAPI) | [url-shortener-link](https://github.com/url-shortener-team/url-shortener-link) | `0.4.0` |
 | Redirect Service (Go) | [url-shortener-redirect](https://github.com/url-shortener-team/url-shortener-redirect) | `0.1.1` |
 
 Версии зафиксированы в [compose.yaml](compose.yaml).
@@ -38,6 +38,11 @@
 - служебные пути Redirect `/_/…` закрыты на edge;
 - внутренние API `/internal/…` Auth и Link не публикуются вовсе;
 - PostgreSQL, Redis, Auth, Link и Redirect доступны только внутри сети compose.
+
+Link и Redirect используют общий Redis. Compose передаёт обоим сервисам
+`REDIS_HOST=redis`. Менять `.env` не нужно. Link кэширует UUID ссылки по ключу
+`link:code:<short_code>` на 5 минут. При каждом переходе Link проверяет
+ограничения в PostgreSQL и продолжает работать при недоступности Redis.
 
 ## Запуск
 
