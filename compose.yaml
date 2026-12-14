@@ -193,7 +193,7 @@ services:
 
   # Creates service users with minimal permissions, idempotently.
   rabbitmq-setup:
-    image: curlimages/curl:8.11.1
+    image: curlimages/curl:8.24.0
     entrypoint: ["/bin/sh", "/setup.sh"]
     environment:
       RABBITMQ_ADMIN_PASSWORD: ${RABBITMQ_ADMIN_PASSWORD}
