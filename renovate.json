@@ -8,6 +8,7 @@
   "automergeType": "pr",
   "automergeStrategy": "squash",
   "platformAutomerge": false,
+  "prHourlyLimit": 5,
   "customManagers": [
     {
       "customType": "regex",
