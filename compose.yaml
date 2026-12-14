@@ -1,0 +1,217 @@
+# URL Shortener: the whole system from released images.
+#
+#   ./scripts/init-env.sh          # once: generate .env with secrets
+#   docker compose up -d --wait
+#   ./tests/e2e.sh                 # end-to-end checks
+#
+# App:         http://localhost:8080  (Frontend + /api/v1 → Auth, Link)
+# Short links: http://localhost:8081/<short_code>  (edge → Redirect)
+# Service versions are pinned below; see README.md "Обновление версий".
+name: url-shortener
+
+x-rabbitmq-client: &rabbitmq-client
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: "5672"
+  RABBITMQ_VHOST: /
+
+services:
+  # ---------- Application ----------
+
+  frontend:
+    image: ghcr.io/url-shortener-team/url-shortener-frontend:0.4.0
+    environment:
+      AUTH_UPSTREAM: http://auth:8000
+      LINK_UPSTREAM: http://link:8000
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      auth: {condition: service_healthy}
+      link: {condition: service_healthy}
+    restart: unless-stopped
+    networks: [stack]
+
+  auth:
+    image: ghcr.io/url-shortener-team/url-shortener-auth:0.4.0
+    # Applies its own migrations at start (schema "auth").
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: url_shortener
+      POSTGRES_USER: auth
+      POSTGRES_PASSWORD: ${AUTH_DB_PASSWORD:?run scripts/init-env.sh}
+      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:?run scripts/init-env.sh}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?run scripts/init-env.sh}
+      JWT_ISSUER: url-shortener-auth
+      JWT_AUDIENCE: url-shortener-api
+      INTERNAL_SERVICE_TOKEN: ${AUTH_LINK_TOKEN:?run scripts/init-env.sh}
+      AUTH_ALLOWED_ORIGINS: '["${APP_URL:-http://localhost:8080}"]'
+      AUTH_COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      AUTH_COOKIE_SAMESITE: lax
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-not-configured}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-not-configured}
+      GITHUB_REDIRECT_URI: ${APP_URL:-http://localhost:8080}/api/v1/auth/github/callback
+      GITHUB_FRONTEND_REDIRECT_URI: ${APP_URL:-http://localhost:8080}/auth/callback
+      GITHUB_SESSION_SECRET_KEY: ${GITHUB_SESSION_SECRET_KEY:?run scripts/init-env.sh}
+      GITHUB_COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      start_period: 20s
+      retries: 20
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: unless-stopped
+    networks: [stack]
+
+  link-migrate:
+    image: ghcr.io/url-shortener-team/url-shortener-link:0.3.0
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      LINK_DATABASE_URL: postgresql+psycopg://link:${LINK_DB_PASSWORD:?run scripts/init-env.sh}@postgres:5432/url_shortener
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: "no"
+    networks: [stack]
+
+  link:
+    image: ghcr.io/url-shortener-team/url-shortener-link:0.3.0
+    environment:
+      <<: *rabbitmq-client
+      LINK_DATABASE_URL: postgresql+psycopg://link:${LINK_DB_PASSWORD}@postgres:5432/url_shortener
+      LINK_PUBLIC_BASE_URL: ${SHORT_URL_BASE:-http://localhost:8081}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY}
+      JWT_ISSUER: url-shortener-auth
+      JWT_AUDIENCE: url-shortener-api
+      AUTH_SERVICE_URL: http://auth:8000
+      INTERNAL_SERVICE_TOKEN: ${AUTH_LINK_TOKEN}
+      REDIRECT_SERVICE_TOKEN: ${REDIRECT_LINK_TOKEN:?run scripts/init-env.sh}
+      RABBITMQ_USER: link
+      RABBITMQ_PASSWORD: ${RABBITMQ_LINK_PASSWORD:?run scripts/init-env.sh}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      start_period: 15s
+      retries: 20
+    depends_on:
+      link-migrate: {condition: service_completed_successfully}
+      rabbitmq-setup: {condition: service_completed_successfully}
+      auth: {condition: service_started}
+    restart: unless-stopped
+    networks: [stack]
+
+  redirect:
+    image: ghcr.io/url-shortener-team/url-shortener-redirect:0.1.0
+    environment:
+      <<: *rabbitmq-client
+      LINK_SERVICE_URL: http://link:8000
+      INTERNAL_SERVICE_TOKEN: ${REDIRECT_LINK_TOKEN}
+      REDIS_HOST: redis
+      RABBITMQ_USER: redirect
+      RABBITMQ_PASSWORD: ${RABBITMQ_REDIRECT_PASSWORD:?run scripts/init-env.sh}
+      # Only the edge proxy may set X-Forwarded-For (client IP for rate limiting).
+      TRUSTED_PROXIES: ${EDGE_IP:-172.31.250.10}
+    depends_on:
+      link: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      rabbitmq-setup: {condition: service_completed_successfully}
+    restart: unless-stopped
+    networks: [stack]
+
+  # Public entry for short links: only /{short_code} and /{short_code}/unlock.
+  edge:
+    image: nginx:1.29-alpine
+    volumes:
+      - ./edge/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:${SHORT_LINK_PORT:-8081}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/_edge/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      redirect: {condition: service_healthy}
+    restart: unless-stopped
+    networks:
+      stack:
+        ipv4_address: ${EDGE_IP:-172.31.250.10}
+
+  # ---------- Infrastructure ----------
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: url_shortener
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/init-env.sh}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
+      LINK_DB_PASSWORD: ${LINK_DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d url_shortener"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    networks: [stack]
+
+  redis:
+    image: redis:8-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    networks: [stack]
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_ADMIN_PASSWORD:?run scripts/init-env.sh}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    ports:
+      - "127.0.0.1:${RABBITMQ_UI_PORT:-15672}:15672" # management UI, user admin
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+    restart: unless-stopped
+    networks: [stack]
+
+  # Creates service users with minimal permissions, idempotently.
+  rabbitmq-setup:
+    image: curlimages/curl:8.11.1
+    entrypoint: ["/bin/sh", "/setup.sh"]
+    environment:
+      RABBITMQ_ADMIN_PASSWORD: ${RABBITMQ_ADMIN_PASSWORD}
+      RABBITMQ_REDIRECT_PASSWORD: ${RABBITMQ_REDIRECT_PASSWORD}
+      RABBITMQ_LINK_PASSWORD: ${RABBITMQ_LINK_PASSWORD}
+    volumes:
+      - ./rabbitmq/setup.sh:/setup.sh:ro
+    depends_on:
+      rabbitmq: {condition: service_healthy}
+    restart: "no"
+    networks: [stack]
+
+volumes:
+  postgres_data:
+  rabbitmq_data:
+
+networks:
+  stack:
+    ipam:
+      config:
+        - subnet: ${STACK_SUBNET:-172.31.250.0/24}
