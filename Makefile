@@ -13,12 +13,14 @@ s ?=
 
 APP_URL ?= http://localhost:8080
 SHORT_URL_BASE ?= http://localhost:8081
+# Browsers for `make test-browser`; the tag must match tests/browser/package.json.
+PLAYWRIGHT_IMAGE ?= mcr.microsoft.com/playwright:v1.66.0-noble
 
 .PHONY: help
 help: ## Show this list
 	@echo "Usage: make <command> [s=<service>]"
 	@echo
-	@awk 'BEGIN {FS = ":.*## "} /^[a-z][a-z-]*:.*## / {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^[a-z][a-z-]*:.*## / {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo
 	@echo "Services: frontend auth link link-migrate redirect edge postgres redis rabbitmq rabbitmq-setup"
 
@@ -82,6 +84,13 @@ versions: ## Show the pinned service versions
 .PHONY: test
 test: ## Run end-to-end tests against the running stack
 	APP_URL=$(APP_URL) SHORT_URL_BASE=$(SHORT_URL_BASE) ./tests/e2e.sh
+
+.PHONY: test-browser
+test-browser: ## Run browser tests (Chromium, WebKit, Firefox) in Docker
+	docker run --rm --init --ipc=host --network host \
+		-e APP_URL=$(APP_URL) -e SHORT_URL_BASE=$(SHORT_URL_BASE) -e NPM_CONFIG_UPDATE_NOTIFIER=false \
+		-v "$(CURDIR)/tests/browser:/src:ro" $(PLAYWRIGHT_IMAGE) \
+		sh -c 'cp -r /src /tmp/tests && cd /tmp/tests && npm ci --no-audit --no-fund --loglevel=error && node password-link.mjs'
 
 .PHONY: lint
 lint: .env ## Validate compose.yaml and run ShellCheck on scripts

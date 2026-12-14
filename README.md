@@ -94,6 +94,7 @@ make env login up test
 | `make urls` | Адреса запущенного стека |
 | `make versions` | Зафиксированные версии сервисов |
 | `make test` | Сквозные тесты |
+| `make test-browser` | Браузерные тесты в Chromium, WebKit и Firefox (в Docker) |
 | `make lint` | Проверка `compose.yaml` и ShellCheck скриптов |
 | `make clean` | Остановить и **удалить данные** (БД, очереди) |
 | `make reset` | `clean` + `up`: стек с нуля с пустыми данными |
@@ -157,6 +158,22 @@ edge, поэтому доверяет `X-Forwarded-For` только с адре
 | Перебор | 5-й неверный пароль → 429, после этого блокируется даже верный |
 | Статистика | Переходы доходят через RabbitMQ до Link: аналитика и `use_count` совпадают |
 
+### Браузерные тесты
+
+curl не применяет `Content-Security-Policy` и другие правила браузера, поэтому
+часть ошибок видна только в настоящем браузере. `make test-browser` запускает
+[tests/browser](tests/browser) в образе Playwright: Chromium, WebKit и Firefox
+уже внутри, на машине нужен только Docker. Контейнер работает в сети хоста
+(`--network host`) и ходит на те же `APP_URL` и `SHORT_URL_BASE`.
+
+| Проверка | Что проверяется |
+| --- | --- |
+| Ссылка с паролем | Открыть короткую ссылку, ввести пароль в форму, оказаться на исходном URL |
+
+Исходный URL браузер отвечает сам, интернет не нужен. Версия Playwright
+задана в двух местах и должна совпадать: `PLAYWRIGHT_IMAGE` в Makefile и
+`tests/browser/package.json`.
+
 ## CI
 
 [ci.yaml](.github/workflows/ci.yaml) выполняется на каждом PR, на push в
@@ -165,7 +182,8 @@ edge, поэтому доверяет `X-Forwarded-For` только с адре
 - **Lint** — `make lint`: `docker compose config` и ShellCheck скриптов;
 - **End-to-end** — вход в GHCR встроенным `GITHUB_TOKEN`, загрузка каждого
   образа отдельно (в логе видно, к какому пакету нет доступа), `make up`,
-  `make test`; при ошибке выводятся состояние и логи контейнеров.
+  `make test`, `make test-browser`; при ошибке выводятся состояние и логи
+  контейнеров.
 
 Чтобы CI мог скачать образы, у каждого пакета в GHCR должен быть доступ для
 этого репозитория: Package settings → Manage Actions access → добавить
@@ -183,7 +201,7 @@ edge, поэтому доверяет `X-Forwarded-For` только с адре
    означает, что версии совместимы.
 
 Новый сценарий, затрагивающий несколько сервисов, добавляется в
-`tests/e2e.sh` в том же PR.
+`tests/e2e.sh` (или в `tests/browser`, если важно поведение браузера) в том же PR.
 
 ## Правила репозитория
 

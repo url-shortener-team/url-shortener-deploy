@@ -1,7 +1,7 @@
 name: CI
 
 # Starts the whole stack from the pinned GHCR images and runs the
-# end-to-end tests. A green run means these service versions work together.
+# end-to-end and browser tests. A green run means these service versions work together.
 on:
   pull_request:
   push:
@@ -76,6 +76,9 @@ jobs:
 
       - name: End-to-end tests
         run: make test
+
+      - name: Browser tests
+        run: make test-browser
 
       - name: Service status and logs
         if: failure()

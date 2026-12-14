@@ -1,0 +1,9 @@
+{
+  "name": "url-shortener-browser-tests",
+  "private": true,
+  "type": "module",
+  "description": "Browser checks of the running stack; the version must match PLAYWRIGHT_IMAGE in the Makefile.",
+  "dependencies": {
+    "playwright": "1.66.0"
+  }
+}
