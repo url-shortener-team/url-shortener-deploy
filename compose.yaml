@@ -107,7 +107,7 @@ services:
     networks: [stack]
 
   redirect:
-    image: ghcr.io/url-shortener-team/url-shortener-redirect:0.1.0
+    image: ghcr.io/url-shortener-team/url-shortener-redirect:0.1.1
     environment:
       <<: *rabbitmq-client
       LINK_SERVICE_URL: http://link:8000
