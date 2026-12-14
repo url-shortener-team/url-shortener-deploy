@@ -12,7 +12,7 @@
 | Frontend (Vue.js + nginx) | [url-shortener-frontend](https://github.com/url-shortener-team/url-shortener-frontend) | `0.4.0` |
 | Auth Service (FastAPI) | [url-shortener-auth](https://github.com/url-shortener-team/url-shortener-auth) | `0.4.0` |
 | Link Service (FastAPI) | [url-shortener-link](https://github.com/url-shortener-team/url-shortener-link) | `0.3.0` |
-| Redirect Service (Go) | [url-shortener-redirect](https://github.com/url-shortener-team/url-shortener-redirect) | `0.1.0` |
+| Redirect Service (Go) | [url-shortener-redirect](https://github.com/url-shortener-team/url-shortener-redirect) | `0.1.1` |
 
 Версии зафиксированы в [compose.yaml](compose.yaml).
 
