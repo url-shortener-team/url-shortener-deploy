@@ -85,7 +85,11 @@ section "Password"
 pcode="Pass$RUN"
 create_link "{\"original_url\":\"https://example.com/secret\",\"short_code\":\"$pcode\",\"password\":\"open-sesame\"}" >/dev/null || exit 1
 result=$(visit "$SHORT/$pcode")
-grep -q 'name="password"' "$TMP/body" && check "protected link shows the form" "$result" "200 " || fail "protected link shows the form" "$result"
+if grep -q 'name="password"' "$TMP/body"; then
+  check "protected link shows the form" "$result" "200 "
+else
+  fail "protected link shows the form" "$result"
+fi
 check "wrong password gives 401"        "$(visit -d password=wrong "$SHORT/$pcode/unlock" | cut -d' ' -f1)" 401
 check "correct password redirects"     "$(visit -d password=open-sesame "$SHORT/$pcode/unlock")" "302 https://example.com/secret"
 
