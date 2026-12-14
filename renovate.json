@@ -1,0 +1,41 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Runs from .github/workflows/renovate.yaml; see README.md, section Renovate.",
+  "extends": ["config:recommended"],
+  "ignorePaths": ["**/node_modules/**"],
+  "enabledManagers": ["docker-compose", "npm", "custom.regex"],
+  "semanticCommits": "enabled",
+  "automergeType": "pr",
+  "automergeStrategy": "squash",
+  "platformAutomerge": false,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Playwright image in the Makefile; must match tests/browser/package.json",
+      "managerFilePatterns": ["/^Makefile$/"],
+      "matchStrings": ["PLAYWRIGHT_IMAGE \\?= mcr\\.microsoft\\.com/playwright:v(?<currentValue>\\d+\\.\\d+\\.\\d+)-noble"],
+      "depNameTemplate": "playwright",
+      "datasourceTemplate": "npm"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Patch versions merge themselves once CI is green",
+      "matchUpdateTypes": ["patch"],
+      "automerge": true
+    },
+    {
+      "description": "Playwright: npm package and Docker image in one PR; the image is published after the package",
+      "matchPackageNames": ["playwright"],
+      "groupName": "Playwright",
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "Stored data is not compatible across major versions: upgrade by hand",
+      "matchManagers": ["docker-compose"],
+      "matchPackageNames": ["postgres", "redis", "rabbitmq"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    }
+  ]
+}

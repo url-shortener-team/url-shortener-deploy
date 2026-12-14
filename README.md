@@ -191,6 +191,10 @@ curl не применяет `Content-Security-Policy` и другие прав�
 
 ## Обновление версий
 
+Обычно новые версии подтягивает [Renovate](#renovate). Вручную обновлять
+нужно, если Renovate версию не предлагает (мажорные postgres, redis, rabbitmq)
+или вместе с образом меняется конфигурация.
+
 Сервис выпустил новую версию → PR в этот репозиторий:
 
 1. В `compose.yaml` поменять тег образа (и версию в таблице выше);
@@ -203,11 +207,53 @@ curl не применяет `Content-Security-Policy` и другие прав�
 Новый сценарий, затрагивающий несколько сервисов, добавляется в
 `tests/e2e.sh` (или в `tests/browser`, если важно поведение браузера) в том же PR.
 
+## Renovate
+
+[renovate.yaml](.github/workflows/renovate.yaml) каждый час запускает
+self-hosted Renovate с настройками из [renovate.json](renovate.json). Его также
+можно запустить вручную: Actions → Renovate → Run workflow.
+
+| Что | Как обновляется |
+| --- | --- |
+| Образы сервисов `ghcr.io/url-shortener-team/*` | PR на каждый новый тег |
+| nginx, curl | PR на каждую новую версию |
+| postgres, redis, rabbitmq | Только в пределах мажорной версии (теги вида `16-alpine` и так получают исправления при `make pull`). Мажорная версия меняет формат данных и обновляется вручную |
+| Playwright | Один PR на `tests/browser/package.json` и `PLAYWRIGHT_IMAGE` в Makefile, не раньше чем через 3 дня после релиза: образ публикуется позже npm-пакета |
+
+- **Слияние.** Патч-версии (`X.Y.Z` → `X.Y.Z+1`) Renovate сливает сам (squash),
+  как только CI зелёный, — при следующем запуске, то есть в пределах часа.
+  Минорные и мажорные PR сливает человек.
+- **Dependency Dashboard.** Issue со списком всех найденных и ожидающих
+  обновлений; там же можно попросить Renovate пересоздать PR.
+- **Ветки** `renovate/*` — исключение из правила именования, Renovate удаляет
+  их сам после слияния.
+
+**Доступы.** Теги приватных образов в GHCR Renovate читает встроенным
+`GITHUB_TOKEN` (`packages: read`) — тот же доступ Read к пакетам, что и у CI.
+PR открываются секретом репозитория `RENOVATE_TOKEN`: PR, созданные
+`GITHUB_TOKEN`, не запускают CI. Это fine-grained токен с доступом только к
+`url-shortener-deploy`:
+
+| Права | Уровень |
+| --- | --- |
+| Contents (Repository permissions) | Read and write |
+| Pull requests | Read and write |
+| Issues | Read and write |
+| Commit statuses | Read and write |
+| Dependabot alerts | Read-only |
+| Metadata | Read-only (добавляется автоматически) |
+| Members (Organization permissions) | Read-only |
+
+Права Workflows не нужны: workflow-файлы Renovate не обновляет. У токена есть
+срок действия; когда он истечёт, запуски Renovate начнут падать, и токен
+нужно перевыпустить и обновить секрет.
+
 ## Правила репозитория
 
-- Работа по issue, ветка `<type>/issue<N>-<kebab-case>`.
+- Работа по issue, ветка `<type>/issue<N>-<kebab-case>` (кроме PR Renovate).
 - Заголовки PR — Conventional Commits на английском (проверяет job `PR title`).
-- Слияние только squash, ветки после слияния не удаляются.
+- Слияние только squash, ветки после слияния не удаляются (ветки `renovate/*`
+  Renovate удаляет сам).
 - Секреты, `.env` и личные данные не коммитятся.
 - Документация на русском.
 
