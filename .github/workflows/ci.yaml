@@ -60,7 +60,18 @@ jobs:
         run: echo "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
 
       - name: Pull images
-        run: docker compose pull --quiet
+        # One by one, so that a single run lists every image without access.
+        run: |
+          failed=()
+          for image in $(docker compose config --images | sort -u); do
+            if docker pull --quiet "$image" > /dev/null; then
+              echo "pulled  $image"
+            else
+              echo "::error::Cannot pull $image. For a ghcr.io package: Package settings -> Manage Actions access -> add url-shortener-deploy (Read)."
+              failed+=("$image")
+            fi
+          done
+          [ ${#failed[@]} -eq 0 ]
 
       - name: Start the stack
         run: docker compose up --detach --wait --wait-timeout 300
