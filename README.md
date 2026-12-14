@@ -41,28 +41,28 @@
 
 ## Запуск
 
-Нужны Docker с Compose v2, `openssl`, для тестов — `curl` и `jq`.
+Нужны Docker с Compose v2, `make`, `openssl`, GitHub CLI (`gh`), для тестов —
+`curl` и `jq`.
 
-1. **Доступ к образам.** Пакеты в GHCR приватные: нужен GitHub-токен с правом
-   `read:packages` и доступ к пакетам организации.
+Коротко, с нуля:
 
-   ```bash
-   gh auth refresh -h github.com -s read:packages      # один раз
-   gh auth token | docker login ghcr.io -u <github-login> --password-stdin
-   ```
+```bash
+gh auth refresh -h github.com -s read:packages   # один раз: доступ к пакетам GHCR
+make env login up test
+```
 
-2. **Секреты.** Скрипт создаёт `.env` со случайными паролями, токенами между
-   сервисами и парой ключей JWT. Файл в git не попадает.
+По шагам:
 
-   ```bash
-   ./scripts/init-env.sh
-   ```
+1. **Секреты.** `make env` создаёт `.env` со случайными паролями, токенами
+   между сервисами и парой ключей JWT. Файл в git не попадает; существующий
+   `.env` не перезаписывается.
 
-3. **Старт.**
+2. **Доступ к образам.** Пакеты в GHCR приватные. `make login` входит в
+   `ghcr.io` токеном GitHub CLI; у токена должно быть право `read:packages`
+   (команда выше), а у вас — доступ к пакетам организации.
 
-   ```bash
-   docker compose up -d --wait
-   ```
+3. **Старт.** `make up` поднимает стек, ждёт, пока все сервисы станут
+   healthy, и печатает адреса.
 
    Порядок старта задан зависимостями:
    1. PostgreSQL, Redis и RabbitMQ;
@@ -71,17 +71,46 @@
    4. Auth, Link и Redirect;
    5. frontend и edge.
 
-4. **Проверка.**
-
-   ```bash
-   ./tests/e2e.sh
-   ```
+4. **Проверка.** `make test` прогоняет сквозные тесты.
 
 Откройте http://localhost:8080, зарегистрируйтесь и создайте ссылку: её
 `short_url` будет вида `http://localhost:8081/<code>`.
 
-Остановка: `docker compose down`. Остановка с удалением данных (БД, очереди):
-`docker compose down -v`.
+## Команды
+
+`make` без аргументов показывает список. Основные:
+
+| Команда | Что делает |
+| --- | --- |
+| `make env` | Создать `.env` с секретами (один раз) |
+| `make login` | Войти в GHCR токеном GitHub CLI |
+| `make pull` | Скачать образы зафиксированных версий |
+| `make up` | Запустить стек и дождаться готовности всех сервисов |
+| `make down` | Остановить, данные сохранить |
+| `make ps` | Состояние сервисов |
+| `make logs` / `make logs s=redirect` | Логи всех сервисов или одного |
+| `make restart s=link` | Перезапустить сервис (без `s` — весь стек) |
+| `make shell s=postgres` | Shell внутри контейнера |
+| `make urls` | Адреса запущенного стека |
+| `make versions` | Зафиксированные версии сервисов |
+| `make test` | Сквозные тесты |
+| `make lint` | Проверка `compose.yaml` и ShellCheck скриптов |
+| `make clean` | Остановить и **удалить данные** (БД, очереди) |
+| `make reset` | `clean` + `up`: стек с нуля с пустыми данными |
+
+Сервисы для `s=`: `frontend`, `auth`, `link`, `link-migrate`, `redirect`,
+`edge`, `postgres`, `redis`, `rabbitmq`, `rabbitmq-setup`.
+
+Типичные сценарии:
+
+| Задача | Команды |
+| --- | --- |
+| Первый запуск | `make env login up test` |
+| Обычная работа | `make up` … `make down` |
+| Разобраться с проблемой | `make ps` → `make logs s=<сервис>` → `make restart s=<сервис>` |
+| Начать с чистыми данными | `make reset` |
+
+CI использует те же команды, поэтому Makefile проверяется на каждом PR.
 
 Вход через GitHub работает, только если в `.env` заданы `GITHUB_CLIENT_ID`
 и `GITHUB_CLIENT_SECRET` настоящего OAuth App. Его callback —
@@ -133,10 +162,10 @@ edge, поэтому доверяет `X-Forwarded-For` только с адре
 [ci.yaml](.github/workflows/ci.yaml) выполняется на каждом PR, на push в
 `main`, раз в сутки и вручную:
 
-- **Lint** — `docker compose config` и ShellCheck скриптов;
-- **End-to-end** — вход в GHCR встроенным `GITHUB_TOKEN`, загрузка образов,
-  запуск стека, `tests/e2e.sh`; при ошибке выводятся состояние и логи
-  контейнеров.
+- **Lint** — `make lint`: `docker compose config` и ShellCheck скриптов;
+- **End-to-end** — вход в GHCR встроенным `GITHUB_TOKEN`, загрузка каждого
+  образа отдельно (в логе видно, к какому пакету нет доступа), `make up`,
+  `make test`; при ошибке выводятся состояние и логи контейнеров.
 
 Чтобы CI мог скачать образы, у каждого пакета в GHCR должен быть доступ для
 этого репозитория: Package settings → Manage Actions access → добавить
@@ -146,10 +175,11 @@ edge, поэтому доверяет `X-Forwarded-For` только с адре
 
 Сервис выпустил новую версию → PR в этот репозиторий:
 
-1. В `compose.yaml` поменять тег образа (и версию в таблице выше).
+1. В `compose.yaml` поменять тег образа (и версию в таблице выше);
+   `make versions` покажет, что получилось.
 2. Если сервису нужны новые переменные окружения, добавить их в `compose.yaml`
    и, для секретов, в [scripts/init-env.sh](scripts/init-env.sh).
-3. CI поднимет стек с новой версией и прогонит сквозные тесты. Зелёный CI
+3. Локально: `make pull reset test`. CI сделает то же самое на PR. Зелёный CI
    означает, что версии совместимы.
 
 Новый сценарий, затрагивающий несколько сервисов, добавляется в
