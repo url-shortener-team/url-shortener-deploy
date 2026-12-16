@@ -100,6 +100,7 @@ make env login up test
 | `make versions` | Зафиксированные версии сервисов |
 | `make test` | Сквозные тесты |
 | `make test-browser` | Браузерные тесты в Chromium, WebKit и Firefox (в Docker) |
+| `make test-load` | Нагрузочный тест редиректов (k6 в Docker): p95 < 300 мс при 50 RPS |
 | `make lint` | Проверка `compose.yaml` и ShellCheck скриптов |
 | `make clean` | Остановить и **удалить данные** (БД, очереди) |
 | `make reset` | `clean` + `up`: стек с нуля с пустыми данными |
@@ -168,6 +169,27 @@ edge, поэтому доверяет `X-Forwarded-For` только с адре
 | Перебор | 5-й неверный пароль → 429, после этого блокируется даже верный |
 | Статистика | Переходы доходят через RabbitMQ до Link: аналитика и `use_count` совпадают |
 
+### Нагрузочный тест
+
+`make test-load` запускает [tests/load/redirect.js](tests/load/redirect.js) в
+образе k6 (`--network host`). Тест создаёт ссылку без пароля и делает
+`GET /{short_code}` через edge с постоянной частотой: 10 с прогрева (кэш Link
+и соединения), затем замер. Измеряется сам ответ 302, переход на исходный URL
+не выполняется.
+
+Тест падает, если в фазе замера p95 ≥ 300 мс, хотя бы один ответ не 302 на
+исходный URL или k6 не успел запустить запрос вовремя (`dropped_iterations`).
+
+| Параметр | По умолчанию | Пример |
+| --- | --- | --- |
+| `RATE` | `50` | `make test-load RATE=150` — запросов в секунду |
+| `DURATION` | `60s` | `make test-load DURATION=30s` — длительность замера |
+
+В CI тест выполняется 30 с при 50 RPS как защита от регрессий. Результаты
+замеров и конфигурация стенда — в
+[docs/performance.md](https://github.com/url-shortener-team/url-shortener-redirect/blob/main/docs/performance.md)
+Redirect Service.
+
 ### Браузерные тесты
 
 curl не применяет `Content-Security-Policy` и другие правила браузера, поэтому
@@ -192,8 +214,8 @@ curl не применяет `Content-Security-Policy` и другие прав�
 - **Lint** — `make lint`: `docker compose config` и ShellCheck скриптов;
 - **End-to-end** — вход в GHCR встроенным `GITHUB_TOKEN`, загрузка каждого
   образа отдельно (в логе видно, к какому пакету нет доступа), `make up`,
-  `make test`, `make test-browser`; при ошибке выводятся состояние и логи
-  контейнеров.
+  `make test`, `make test-browser`, `make test-load DURATION=30s`; при ошибке
+  выводятся состояние и логи контейнеров.
 
 Чтобы CI мог скачать образы, у каждого пакета в GHCR должен быть доступ для
 этого репозитория: Package settings → Manage Actions access → добавить

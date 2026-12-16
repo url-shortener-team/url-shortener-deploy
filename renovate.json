@@ -17,6 +17,13 @@
       "matchStrings": ["PLAYWRIGHT_IMAGE \\?= mcr\\.microsoft\\.com/playwright:v(?<currentValue>\\d+\\.\\d+\\.\\d+)-noble"],
       "depNameTemplate": "playwright",
       "datasourceTemplate": "npm"
+    },
+    {
+      "customType": "regex",
+      "description": "k6 image for make test-load in the Makefile",
+      "managerFilePatterns": ["/^Makefile$/"],
+      "matchStrings": ["K6_IMAGE \\?= (?<depName>grafana/k6):(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [

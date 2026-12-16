@@ -15,6 +15,11 @@ APP_URL ?= http://localhost:8080
 SHORT_URL_BASE ?= http://localhost:8081
 # Browsers for `make test-browser`; the tag must match tests/browser/package.json.
 PLAYWRIGHT_IMAGE ?= mcr.microsoft.com/playwright:v1.66.0-noble
+# Load test for `make test-load`: requests per second and measured duration
+# (after a 10 s warm-up).
+K6_IMAGE ?= grafana/k6:2.4.0
+RATE ?= 50
+DURATION ?= 60s
 
 .PHONY: help
 help: ## Show this list
@@ -91,6 +96,12 @@ test-browser: ## Run browser tests (Chromium, WebKit, Firefox) in Docker
 		-e APP_URL=$(APP_URL) -e SHORT_URL_BASE=$(SHORT_URL_BASE) -e NPM_CONFIG_UPDATE_NOTIFIER=false \
 		-v "$(CURDIR)/tests/browser:/src:ro" $(PLAYWRIGHT_IMAGE) \
 		sh -c 'cp -r /src /tmp/tests && cd /tmp/tests && npm ci --no-audit --no-fund --loglevel=error && node password-link.mjs'
+
+.PHONY: test-load
+test-load: ## Load test of redirects (k6 in Docker): p95 < 300 ms at RATE=50 per second
+	docker run --rm --network host \
+		-e APP_URL=$(APP_URL) -e SHORT_URL_BASE=$(SHORT_URL_BASE) -e RATE=$(RATE) -e DURATION=$(DURATION) \
+		-v "$(CURDIR)/tests/load:/scripts:ro" $(K6_IMAGE) run --quiet /scripts/redirect.js
 
 .PHONY: lint
 lint: .env ## Validate compose.yaml and run ShellCheck on scripts
