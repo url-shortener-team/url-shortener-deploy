@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# End-to-end checks of the running stack through its public entry points only:
+# End-to-end checks of the running stack through its public entry points:
 # the app (Frontend + API) and the short link host. Needs bash, curl and jq.
+# One check also writes to Redis with `docker compose exec` to simulate a lost
+# cache invalidation; run the script from this repository.
 #
 #   APP_URL=http://localhost:8080 SHORT_URL_BASE=http://localhost:8081 ./tests/e2e.sh
 #
@@ -105,6 +107,46 @@ cid=$(create_link "{\"original_url\":\"https://example.com/race\",\"short_code\"
 seq 40 | xargs -P 40 -I{} curl -s -o /dev/null -w '%{http_code}\n' "$SHORT/$ccode" > "$TMP/race"
 check "max_uses=5 under 40 parallel visits: exactly 5 redirects" "$(grep -c '^302$' "$TMP/race")" 5
 check "the other 35 visits get 410"     "$(grep -c '^410$' "$TMP/race")" 35
+
+section "Expiry (TTL)"
+tcode="Ttl$RUN"
+create_link "{\"original_url\":\"https://example.com/ttl\",\"short_code\":\"$tcode\",\"ttl_seconds\":3}" >/dev/null || exit 1
+check "before expiry: 302"              "$(visit "$SHORT/$tcode" | cut -d' ' -f1)" 302
+sleep 4
+check "after ttl_seconds=3: 410"        "$(visit "$SHORT/$tcode" | cut -d' ' -f1)" 410
+
+section "Link cache does not outlive changes"
+# Link caches short_code -> link UUID in Redis (link:code:<code>); each visit
+# warms it. The state of the link must still be read from PostgreSQL.
+lcode="Lower$RUN"
+lid=$(create_link "{\"original_url\":\"https://example.com/lower\",\"short_code\":\"$lcode\"}") || exit 1
+check "warm the cache: 302"             "$(visit "$SHORT/$lcode" | cut -d' ' -f1)" 302
+check "lower max_uses to the visits made" "$(api PATCH "/api/v1/links/$lid" '{"max_uses":1}')" 200
+check "right after the change: 410"     "$(visit "$SHORT/$lcode" | cut -d' ' -f1)" 410
+
+dcode="Reuse$RUN"
+did=$(create_link "{\"original_url\":\"https://example.com/old\",\"short_code\":\"$dcode\"}") || exit 1
+check "warm the cache: 302 to the old URL" "$(visit "$SHORT/$dcode")" "302 https://example.com/old"
+check "delete the link"                 "$(api DELETE "/api/v1/links/$did")" 204
+check "right after delete: 404"         "$(visit "$SHORT/$dcode" | cut -d' ' -f1)" 404
+create_link "{\"original_url\":\"https://example.com/new\",\"short_code\":\"$dcode\"}" >/dev/null || exit 1
+check "same code, new link: 302 to the new URL" "$(visit "$SHORT/$dcode")" "302 https://example.com/new"
+# An invalidation lost while Redis was down leaves the deleted link's UUID.
+if docker compose exec -T redis redis-cli SET "link:code:$dcode" "$did" EX 300 > "$TMP/redis" 2>&1; then
+  check "stale cache entry of the deleted link: still the new URL" "$(visit "$SHORT/$dcode")" "302 https://example.com/new"
+else
+  fail "stale cache entry of the deleted link: still the new URL" "redis-cli: $(head -c 200 "$TMP/redis")"
+fi
+
+section "Concurrent unlock"
+ucode="Unlock$RUN"
+create_link "{\"original_url\":\"https://example.com/u\",\"short_code\":\"$ucode\",\"password\":\"open-sesame\",\"max_uses\":3}" >/dev/null || exit 1
+# Link verifies Argon2 (64 MiB, 4 lanes) for every unlock in one process. More
+# than about 5 at once on 4 CPUs exceed the 1 s authorize timeout of Redirect,
+# which then answers 503 (see redirect docs/performance.md).
+seq 5 | xargs -P 5 -I{} curl -s -o /dev/null -w '%{http_code}\n' -d password=open-sesame "$SHORT/$ucode/unlock" > "$TMP/unlock-race"
+check "max_uses=3 under 5 parallel correct passwords: exactly 3 redirects" "$(grep -c '^302$' "$TMP/unlock-race")" 3
+check "the other 2 unlocks get 410"     "$(grep -c '^410$' "$TMP/unlock-race")" 2
 
 section "Brute-force protection"
 bcode="Brute$RUN"
