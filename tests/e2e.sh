@@ -141,9 +141,12 @@ fi
 section "Concurrent unlock"
 ucode="Unlock$RUN"
 create_link "{\"original_url\":\"https://example.com/u\",\"short_code\":\"$ucode\",\"password\":\"open-sesame\",\"max_uses\":3}" >/dev/null || exit 1
-seq 20 | xargs -P 20 -I{} curl -s -o /dev/null -w '%{http_code}\n' -d password=open-sesame "$SHORT/$ucode/unlock" > "$TMP/unlock-race"
-check "max_uses=3 under 20 parallel correct passwords: exactly 3 redirects" "$(grep -c '^302$' "$TMP/unlock-race")" 3
-check "the other 17 unlocks get 410"    "$(grep -c '^410$' "$TMP/unlock-race")" 17
+# Link verifies Argon2 (64 MiB, 4 lanes) for every unlock in one process. More
+# than about 5 at once on 4 CPUs exceed the 1 s authorize timeout of Redirect,
+# which then answers 503 (see redirect docs/performance.md).
+seq 5 | xargs -P 5 -I{} curl -s -o /dev/null -w '%{http_code}\n' -d password=open-sesame "$SHORT/$ucode/unlock" > "$TMP/unlock-race"
+check "max_uses=3 under 5 parallel correct passwords: exactly 3 redirects" "$(grep -c '^302$' "$TMP/unlock-race")" 3
+check "the other 2 unlocks get 410"     "$(grep -c '^410$' "$TMP/unlock-race")" 2
 
 section "Brute-force protection"
 bcode="Brute$RUN"
