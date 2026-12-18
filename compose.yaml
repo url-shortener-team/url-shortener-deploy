@@ -70,7 +70,7 @@ services:
     networks: [stack]
 
   link-migrate:
-    image: ghcr.io/url-shortener-team/url-shortener-link:0.4.0
+    image: ghcr.io/url-shortener-team/url-shortener-link:0.4.1
     command: ["alembic", "upgrade", "head"]
     environment:
       LINK_DATABASE_URL: postgresql+psycopg://link:${LINK_DB_PASSWORD:?run scripts/init-env.sh}@postgres:5432/url_shortener
@@ -80,7 +80,7 @@ services:
     networks: [stack]
 
   link:
-    image: ghcr.io/url-shortener-team/url-shortener-link:0.4.0
+    image: ghcr.io/url-shortener-team/url-shortener-link:0.4.1
     environment:
       <<: *rabbitmq-client
       LINK_DATABASE_URL: postgresql+psycopg://link:${LINK_DB_PASSWORD}@postgres:5432/url_shortener
