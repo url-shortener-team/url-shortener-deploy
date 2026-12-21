@@ -14,7 +14,7 @@ s ?=
 APP_URL ?= http://localhost:8080
 SHORT_URL_BASE ?= http://localhost:8081
 # Browsers for `make test-browser`; the tag must match tests/browser/package.json.
-PLAYWRIGHT_IMAGE ?= mcr.microsoft.com/playwright:v1.66.0-noble
+PLAYWRIGHT_IMAGE ?= mcr.microsoft.com/playwright:v1.66.1-noble
 # Load test for `make test-load`: requests per second and measured duration
 # (after a 10 s warm-up).
 K6_IMAGE ?= grafana/k6:2.4.0
